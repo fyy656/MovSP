@@ -3102,8 +3102,19 @@ def library_films(library_id: str = "", folder_id: str = "", status: str = "",
         counts = library_store.series_stats(library_id, parent)
         for item in payload["items"]:
             stat = counts.get(item["id"]) or {}
-            item["episode_count"] = stat.get("episodes", 0)
+            episodes = int(stat.get("episodes", 0))
+            watched = int(stat.get("watched", 0))
+            item["episode_count"] = episodes
             item["season_count"] = stat.get("seasons", 0)
+            # 剧集卡片的海报进度条：按「已看集数 / 总集数」汇总。
+            # 剧集本身没有视频文件，自己那条 film_progress 永远是空的。
+            item["progress"] = {
+                "position": 0.0, "duration": 0.0,
+                "finished": bool(episodes and watched >= episodes),
+                "percent": round(watched / episodes * 100, 1) if episodes else 0.0,
+                "watched": watched, "total": episodes,
+                "updated_at": "",
+            }
     return payload
 
 

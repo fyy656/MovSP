@@ -568,6 +568,28 @@
   const previewUrl = (film) =>
     `/api/library/films/${encodeURIComponent(film.id)}/thumbnail?v=${encodeURIComponent(film.updated_at || '')}`;
 
+  /**
+   * 海报底部的观看进度细条。
+   *
+   * 只看过一部分：按百分比画一条 accent 细条；
+   * 已经看完：整条铺满并换成 success 色，扫一眼就知道哪些看过了。
+   * 没看过（或没有进度数据）返回空串，不占空间也不加边框。
+   */
+  function coverProgressBar(percent, finished) {
+    const value = Math.max(0, Math.min(100, Number(percent) || 0));
+    const watched = Boolean(finished);
+    if (!watched && value <= 0) return '';
+    const width = watched ? 100 : value;
+    const label = watched ? '已看完' : `已看 ${value.toFixed(0)}%`;
+    return `<span class="lib-cover-progress${watched ? ' is-finished' : ''}"`
+      + ` style="width:${width.toFixed(1)}%" title="${escape(label)}"></span>`;
+  }
+
+  function coverProgressMarkup(film) {
+    const progress = film.progress || {};
+    return coverProgressBar(progress.percent, progress.finished);
+  }
+
   function cardMarkup(film) {
     const status = toneFor(film);
     const hasCover = hasPoster(film);
@@ -591,7 +613,7 @@
           : `<button class="button small secondary" type="button" data-lib-scrape="${escape(film.id)}">填写番号</button>`;
     return `<article class="lib-card" data-lib-film="${escape(film.id)}">
       <div class="lib-cover-wrap">
-      <button class="lib-cover${showPreview ? ' lib-cover--preview' : (hasCover ? '' : ' lib-cover--empty')}" type="button" data-lib-open="${escape(film.id)}" aria-label="打开 ${escape(film.dvdid || '影片')} 详情">${cover}${hasCover ? '' : placeholder}<span class="lib-badge" data-tone="${status.tone}">${status.label}</span>${parts}</button>
+      <button class="lib-cover${showPreview ? ' lib-cover--preview' : (hasCover ? '' : ' lib-cover--empty')}" type="button" data-lib-open="${escape(film.id)}" aria-label="打开 ${escape(film.dvdid || '影片')} 详情">${cover}${hasCover ? '' : placeholder}<span class="lib-badge" data-tone="${status.tone}">${status.label}</span>${parts}${coverProgressMarkup(film)}</button>
       <button class="lib-cover-play" type="button" data-lib-play="${escape(film.id)}" aria-label="播放 ${escape(film.dvdid || '影片')}"><span aria-hidden="true">▶</span></button>
       </div>
       <div class="lib-info">
@@ -619,7 +641,7 @@
     return `<article class="lib-card" data-lib-film="${escape(film.id)}">
       <div class="lib-cover-wrap">
         <button class="lib-cover${cover ? '' : ' lib-cover--empty'}" type="button" data-lib-series="${escape(film.id)}" aria-label="打开 ${escape(film.title || '剧集')}">
-          ${cover}${cover ? '' : `<span class="lib-cover-text">${escape(film.title || '剧集')}</span>`}<span class="lib-badge" data-tone="${badge.tone}">${badge.label}</span>
+          ${cover}${cover ? '' : `<span class="lib-cover-text">${escape(film.title || '剧集')}</span>`}<span class="lib-badge" data-tone="${badge.tone}">${badge.label}</span>${coverProgressMarkup(film)}
         </button>
       </div>
       <div class="lib-info">
@@ -682,7 +704,9 @@
     // 主按钮只写「播放」；看到哪一集交给分集卡片上的角标表示
     const target = resume?.film_id || first?.id;
     return `<div class="lib-hero">
-      <div class="lib-hero-poster${cover ? '' : ' lib-cover--empty'}">${cover}</div>
+      <div class="lib-hero-poster${cover ? '' : ' lib-cover--empty'}">${cover}${coverProgressBar(
+        progress && progress.total ? (progress.watched / progress.total) * 100 : 0,
+        Boolean(progress && progress.total && progress.watched >= progress.total))}</div>
       <div class="lib-hero-main">
         <button class="lib-back" type="button" data-lib-series-back${state.libraryHistory ? ' title="回到进入此剧集前的位置"' : ''}>${state.libraryHistory ? '← 返回上一页' : '← 返回剧集列表'}</button>
         <h1 class="lib-hero-title">${escape(series.title || '剧集')}</h1>
@@ -2100,7 +2124,7 @@
     // 演员跳转已移到「查看详情」页；资料编辑页只负责编辑，不再提供筛选入口
     const actressLinks = '';
     return `<div class="lib-detail-head">
-        <div class="lib-detail-cover${film.cover_path ? '' : ' lib-cover--empty'}">${cover}</div>
+        <div class="lib-detail-cover${film.cover_path ? '' : ' lib-cover--empty'}">${cover}${coverProgressMarkup(film)}</div>
         <div class="lib-detail-summary">
           <span class="lib-badge" data-tone="${status.tone}">${status.label}</span>
           ${missing.length ? `<p class="muted">缺少：${escape(missing.join('、'))}</p>` : '<p class="muted">必需资料齐全。</p>'}
@@ -2154,7 +2178,7 @@
     const counts = [(film.season_count || 0) ? `${film.season_count} 季` : '',
       (film.episode_count || 0) ? `${film.episode_count} 集` : ''].filter(Boolean).join(' · ');
     return `<div class="lib-detail-head">
-        <div class="lib-detail-cover${film.cover_path ? '' : ' lib-cover--empty'}">${cover}</div>
+        <div class="lib-detail-cover${film.cover_path ? '' : ' lib-cover--empty'}">${cover}${coverProgressMarkup(film)}</div>
         <div class="lib-detail-summary">
           <span class="lib-badge" data-tone="${status.tone}">${status.label}</span>
           <p class="muted">${counts ? `剧集 · ${counts}` : '剧集'}</p>
@@ -2195,7 +2219,7 @@
     const names = (Array.isArray(film.actress) ? film.actress : String(film.actress || '').split(/[、,，;；]/))
       .map((name) => String(name || '').trim()).filter(Boolean);
     return `<div class="lib-detail-head">
-        <div class="lib-detail-cover lib-detail-cover--wide${film.cover_path ? '' : ' lib-cover--empty'}">${still}</div>
+        <div class="lib-detail-cover lib-detail-cover--wide${film.cover_path ? '' : ' lib-cover--empty'}">${still}${coverProgressMarkup(film)}</div>
         <div class="lib-detail-summary">
           <span class="lib-badge" data-tone="${status.tone}">${status.label}</span>
           <p class="muted">${escape(episodeLabel(film))}${film.title ? ` · ${escape(film.title)}` : ''}</p>
@@ -3222,6 +3246,8 @@
       openStudio, openGroupFilter,
       // 随机播放
       randomPlay,
+      // 海报底部的观看进度细条
+      coverProgressBar, coverProgressMarkup,
       seriesDetailMarkup, seriesHeaderMarkup, collectFields, openSeries,
       // 详情页图片墙与放大
       loadFilmGallery, openImageZoom,

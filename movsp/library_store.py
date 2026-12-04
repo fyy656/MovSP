@@ -1766,20 +1766,28 @@ def _stats(db, library_id: str = '', folder_id: str = '', query: str = '',
 
 
 def series_stats(library_id: str = '', parent: str = '') -> dict[str, dict]:
-    """每部剧的季数与集数（series id → {seasons, episodes}），用于剧集卡片。"""
-    conditions, params = ["kind='episode'"], []
+    """每部剧的季数、集数与已看集数（series id → {seasons, episodes, watched}）。
+
+    `watched` 用于剧集卡片底部的进度条：一部剧本身没有视频文件，
+    观看进度只能由它的分集汇总而来。
+    """
+    conditions, params = ["f.kind='episode'"], []
     if parent:
-        conditions.append('parent_id=?')
+        conditions.append('f.parent_id=?')
         params.append(parent)
     elif library_id:
-        conditions.append('root_id IN (SELECT root_id FROM library_roots WHERE library_id=?)')
+        conditions.append('f.root_id IN (SELECT root_id FROM library_roots WHERE library_id=?)')
         params.append(library_id)
     where = ' WHERE ' + ' AND '.join(conditions)
     with connection() as db:
         rows = db.execute(
-            f'SELECT parent_id, count(*), count(DISTINCT season) FROM films{where} GROUP BY parent_id',
+            f'SELECT f.parent_id, count(*), count(DISTINCT f.season), '
+            f'coalesce(sum(CASE WHEN p.finished=1 THEN 1 ELSE 0 END), 0) '
+            f'FROM films f LEFT JOIN film_progress p ON p.film_id=f.id{where} '
+            f'GROUP BY f.parent_id',
             params).fetchall()
-    return {str(row[0]): {'episodes': int(row[1]), 'seasons': int(row[2])} for row in rows if row[0]}
+    return {str(row[0]): {'episodes': int(row[1]), 'seasons': int(row[2]), 'watched': int(row[3])}
+            for row in rows if row[0]}
 
 
 def series_seasons(series_id: str) -> list[dict]:

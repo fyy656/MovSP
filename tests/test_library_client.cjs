@@ -131,6 +131,67 @@ async function main() {
     library.internals.state.posterShape = 'portrait';
   }
 
+  // 1.55) 海报底部观看进度细条
+  {
+    const { library } = boot();
+
+    // 没看过：不渲染，避免每张海报都多一条 0% 的空条
+    const fresh = library.internals.cardMarkup(film());
+    assert.doesNotMatch(fresh, /lib-cover-progress/, '没有进度时不该有进度条');
+
+    // 看了一半：按百分比画 accent 细条
+    const half = library.internals.cardMarkup(film({
+      progress: { position: 1800, duration: 3600, finished: false, percent: 50 },
+    }));
+    assert.match(half, /lib-cover-progress/, '看过一部分应有进度条');
+    assert.match(half, /style="width:50\.0%"/, '宽度应等于观看百分比');
+    assert.doesNotMatch(half, /is-finished/, '没看完不加 is-finished');
+    assert.match(half, /title="已看 50%"/);
+
+    // 看完了：铺满并加 is-finished（换成成功色）
+    const done = library.internals.cardMarkup(film({
+      progress: { position: 3600, duration: 3600, finished: true, percent: 100 },
+    }));
+    assert.match(done, /lib-cover-progress is-finished/, '看完应加 is-finished');
+    assert.match(done, /style="width:100\.0%"/);
+    assert.match(done, /title="已看完"/);
+
+    // 进度条必须在封面按钮内部，才能贴着海报底部并被圆角裁切
+    const cover = done.match(/<button class="lib-cover[^"]*"[\s\S]*?<\/button>/);
+    assert.ok(cover, '应能找到封面按钮');
+    assert.match(cover[0], /lib-cover-progress/, '进度条要在封面按钮内部');
+
+    // 剧集卡片：百分比来自「已看集数 / 总集数」的汇总
+    const seriesCard = library.internals.seriesCardMarkup({
+      id: 's-1', title: '某剧', cover_path: '/x/poster.jpg',
+      season_count: 2, episode_count: 8, nfo_path: '/x/tvshow.nfo',
+      progress: { finished: false, percent: 25, watched: 2, total: 8 },
+    });
+    assert.match(seriesCard, /lib-cover-progress/, '剧集卡片也应有进度条');
+    assert.match(seriesCard, /style="width:25\.0%"/);
+
+    // 剧集全看完
+    const seriesDone = library.internals.seriesCardMarkup({
+      id: 's-2', title: '某剧', cover_path: '/x/poster.jpg',
+      season_count: 1, episode_count: 4, nfo_path: '/x/tvshow.nfo',
+      progress: { finished: true, percent: 100, watched: 4, total: 4 },
+    });
+    assert.match(seriesDone, /is-finished/);
+
+    // 剧集没有分集时不该出现进度条
+    const emptySeries = library.internals.seriesCardMarkup({
+      id: 's-3', title: '空剧', cover_path: '', season_count: 0, episode_count: 0,
+      progress: { finished: false, percent: 0, watched: 0, total: 0 },
+    });
+    assert.doesNotMatch(emptySeries, /lib-cover-progress/);
+
+    // 越界值要兜住，不能画出超过海报的宽度
+    const over = library.internals.coverProgressBar(180, false);
+    assert.match(over, /style="width:100\.0%"/, '超过 100% 要截到 100');
+    const negative = library.internals.coverProgressBar(-20, false);
+    assert.equal(negative, '', '负数进度不渲染');
+  }
+
   // 1.6) 媒体库设置：预设下拉框必须回填当前值（曾被异步填充覆盖成第一项）
   {
     const { library } = boot({
