@@ -192,6 +192,59 @@ async function main() {
     assert.equal(negative, '', '负数进度不渲染');
   }
 
+  // 1.56) 播放结束后把进度条补到卡片上（电影/JAV 库没有剧集刷新）
+  {
+    const { library, context } = boot();
+
+    const makeCard = () => {
+      const cover = {
+        inserted: '',
+        querySelector: () => null,
+        insertAdjacentHTML(_pos, html) { this.inserted = html; },
+      };
+      return { cover, card: { querySelector: () => cover } };
+    };
+
+    // 第一次有进度：插到海报末尾
+    {
+      const { cover, card } = makeCard();
+      context.document.querySelector = (selector) =>
+        (String(selector).includes('data-lib-film') ? card : null);
+      library.internals.applyCardProgress('f-1', { percent: 40, finished: false });
+      assert.match(cover.inserted, /lib-cover-progress/, '应插入进度条');
+      assert.match(cover.inserted, /style="width:40\.0%"/);
+    }
+
+    // 已有进度条：就地替换，不能叠加第二条
+    {
+      const { cover, card } = makeCard();
+      const existing = { outerHTML: '<span class="lib-cover-progress"></span>' };
+      cover.querySelector = () => existing;
+      context.document.querySelector = (selector) =>
+        (String(selector).includes('data-lib-film') ? card : null);
+      library.internals.applyCardProgress('f-1', { percent: 100, finished: true });
+      assert.match(existing.outerHTML, /is-finished/, '应替换成已看完状态');
+      assert.equal(cover.inserted, '', '替换时不能再追加一条');
+    }
+
+    // 进度归零：把旧条移除
+    {
+      const { cover, card } = makeCard();
+      const existing = { removed: false, remove() { this.removed = true; } };
+      cover.querySelector = () => existing;
+      context.document.querySelector = (selector) =>
+        (String(selector).includes('data-lib-film') ? card : null);
+      library.internals.applyCardProgress('f-1', { percent: 0, finished: false });
+      assert.equal(existing.removed, true, '没有进度时应移除旧条');
+    }
+
+    // 卡片不在当前页：静默跳过，不能抛错
+    {
+      context.document.querySelector = () => null;
+      assert.doesNotThrow(() => library.internals.applyCardProgress('f-x', { percent: 50 }));
+    }
+  }
+
   // 1.6) 媒体库设置：预设下拉框必须回填当前值（曾被异步填充覆盖成第一项）
   {
     const { library } = boot({

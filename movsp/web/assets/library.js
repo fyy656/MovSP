@@ -1495,6 +1495,31 @@
     }
   }
 
+  /**
+   * 把最新进度就地补到卡片海报上。
+   *
+   * 只改这一张卡片的进度条，不重渲染整个影片墙：
+   * 播放器关掉后如果整墙重排，滚动位置和正在查看的位置都会跳。
+   * 卡片不在当前页时什么都不做（例如在分集详情里播放）。
+   */
+  function applyCardProgress(filmId, progress) {
+    if (!filmId || typeof document === 'undefined' || !document.querySelector) return;
+    const card = document.querySelector(`.lib-card[data-lib-film="${filmId}"]`);
+    const cover = card && card.querySelector('.lib-cover');
+    if (!cover) return;
+    const existing = cover.querySelector('.lib-cover-progress');
+    const markup = coverProgressMarkup({ progress: progress || {} });
+    if (!markup) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) {
+      existing.outerHTML = markup;
+    } else {
+      cover.insertAdjacentHTML('beforeend', markup);
+    }
+  }
+
   /** 把进度写到服务端：默认 10 秒最多一次，暂停/关闭时强制写（keepalive 保证关页面也能发出去） */
   let progressReportedAt = 0;
   let progressReportedFilm = '';
@@ -1516,6 +1541,9 @@
         if (!data?.progress) return;
         const film = filmById(filmId);
         if (film) film.progress = data.progress;
+        // 电影/JAV 库没有「刷新剧集进度」这一步，卡片上的条必须在这里补上，
+        // 否则要手动刷新页面才看得到。
+        applyCardProgress(filmId, data.progress);
       })
       .catch(() => {});
   }
@@ -3247,7 +3275,7 @@
       // 随机播放
       randomPlay,
       // 海报底部的观看进度细条
-      coverProgressBar, coverProgressMarkup,
+      coverProgressBar, coverProgressMarkup, applyCardProgress,
       seriesDetailMarkup, seriesHeaderMarkup, collectFields, openSeries,
       // 详情页图片墙与放大
       loadFilmGallery, openImageZoom,
